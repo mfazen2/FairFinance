@@ -14,7 +14,7 @@ Privacy-first spending dashboard with supportive, optional savings advice.
 
 ## Status
 
-Phase 0 (foundation), Phase 1 (Auth0 and authorization), Phase 2 (Plaid connection and token security), and Phase 3 (spending aggregation, protected categories, recurring services) are implemented.
+Phase 0 (foundation), Phase 1 (Auth0 and authorization), Phase 2 (Plaid connection and token security), Phase 3 (spending aggregation, protected categories, recurring services), and Phase 4 (AI advice and policy guardrails) are implemented.
 
 Phase 0:
 
@@ -69,7 +69,18 @@ Design, authn+authz comparison, and API security review findings are recorded in
 - `GET /v1/plaid/items` resolves institution names concurrently.
 - Log redaction now also scrubs `%`-formatted arguments and exception/stack text.
 
-The live Auth0 tenant/API/SPA and live Plaid Sandbox credentials still need to be configured outside the repo; the code and mocked test flows are ready.
+Phase 4:
+
+- Migration `20261218_0005` adds `user_settings`, `advice_runs`, and `advice_feedback`; only the advice pause switch, validated advice output, canonical payload hash, model identifier, structured feedback, and timestamps are stored. No prompts, payloads, free text, merchants, or PII columns exist.
+- Advice payload builder sends only the strict allowlist of flexible categories and generic recurring buckets. Pydantic models use `extra="forbid"`; the canonical payload hash is stored instead of the payload, and recurring merchant names never enter the payload.
+- OpenAI structured-output adapter with a 20s timeout (configurable) and fail-closed provider availability; model failures never surface provider messages or raw output.
+- Deterministic validator drops protected categories/keywords, banned tone phrases, URLs/contacts/markup, over-length text, duplicate categories, and tiny or invented savings; savings are clamped to 50% of the category monthly average and rounded to whole dollars. Includes one repair retry for invalid output, then stale-cache (`< 7 days`, `stale=true`) or safe fallback.
+- Server-side thresholds (`insufficient_data`, `advice_disabled`, tight budget, no meaningful category) return supportive responses without an AI call. `not_for_me` feedback suppresses a category for 30 days; when all eligible categories are dismissed, an encouragement-only response is returned.
+- Endpoints: `POST /v1/advice` (`write:advice`, 5 generations/day, one concurrent, cache hits free), `GET /v1/advice/latest` and `GET /v1/advice/{id}` (`read:advice`, owner-only 404s), `POST /v1/advice/{id}/feedback` (`write:advice`, 60/hour, category derived from the stored run), `PATCH /v1/settings` (`write:advice`), and `GET /v1/settings` (`read:advice`).
+- Deterministic advice evals live in `backend/tests/evals/` and run in CI via `pytest`; no live model calls are made in CI.
+- Backend test suite passes (305 tests), including eval cases, payload allowlist/privacy audits, validator/tone checks, cache/rate-limit/concurrency/fallback behavior, API auth/scopes/ownership/no-store/validation tests, and Postgres integration tests for advice tables and cascade deletion.
+
+The live Auth0 tenant/API/SPA and live Plaid Sandbox credentials still need to be configured outside the repo; the code and mocked test flows are ready. Live LLM credentials (`LLM_API_KEY`, `LLM_MODEL`) are also required for real advice generation; without them the endpoint returns the safe fallback.
 
 ## Local development
 
@@ -174,7 +185,12 @@ SPENDING_REFRESH_LIMIT_PER_HOUR=10      # per-user manual refresh limit
 PLAID_LINK_TOKEN_LIMIT_PER_HOUR=10      # per-user link-token limit
 PLAID_EXCHANGE_LIMIT_PER_HOUR=10        # per-user token-exchange limit
 PLAID_REFRESH_MIN_INTERVAL_SECONDS=3600 # Plaid /transactions/refresh throttle per item
+LLM_TIMEOUT_SECONDS=20                  # advice model timeout
+ADVICE_GENERATIONS_PER_DAY=5            # per-user advice generations (cache hits free)
+ADVICE_FEEDBACK_LIMIT_PER_HOUR=60       # per-user feedback limit
 ```
+
+Set `LLM_PROVIDER=openai`, `LLM_API_KEY`, and `LLM_MODEL` to enable live advice generation. Without them, `POST /v1/advice` returns the safe fallback response rather than calling a model.
 
 The spending endpoints are `/v1/spending/refresh`, `/v1/spending/summary?months=3`, and `/v1/spending/recurring`. Summary and recurring responses are sent with `Cache-Control: no-store` and `Pragma: no-cache`. After connecting a bank, call `POST /v1/spending/refresh` to aggregate; webhooks invalidate cached totals until the next refresh.
 

@@ -7,6 +7,12 @@ from app.core.crypto import TokenCipher
 from app.core.rate_limit import SlidingWindowRateLimiter
 from app.db.session import database_health
 from app.main import create_app
+from app.services.advice_service import (
+    get_advice_clock,
+    get_advice_model,
+    get_advice_rate_limiter,
+    get_advice_store,
+)
 from app.services.plaid_service import (
     get_plaid_gateway,
     get_plaid_rate_limiter,
@@ -24,6 +30,7 @@ from app.services.users import get_user_store
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.advice_helpers import FakeAdviceModel, InMemoryAdviceStore
 from tests.auth_helpers import TEST_AUDIENCE, TEST_ISSUER, TEST_SECRET, InMemoryUserStore
 from tests.plaid_helpers import TEST_TOKEN_KEY, FakePlaidGateway, InMemoryPlaidStore
 from tests.spending_helpers import FIXED_NOW, InMemorySpendingStore
@@ -134,4 +141,39 @@ def plaid_client(plaid_app: FastAPI) -> Iterator[TestClient]:
 @pytest.fixture
 def spending_client(plaid_app: FastAPI) -> Iterator[TestClient]:
     with TestClient(plaid_app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def advice_store() -> InMemoryAdviceStore:
+    return InMemoryAdviceStore()
+
+
+@pytest.fixture
+def advice_model() -> FakeAdviceModel:
+    return FakeAdviceModel()
+
+
+@pytest.fixture
+def advice_rate_limiter() -> SlidingWindowRateLimiter:
+    return SlidingWindowRateLimiter()
+
+
+@pytest.fixture
+def advice_app(
+    plaid_app: FastAPI,
+    advice_store: InMemoryAdviceStore,
+    advice_model: FakeAdviceModel,
+    advice_rate_limiter: SlidingWindowRateLimiter,
+) -> FastAPI:
+    plaid_app.dependency_overrides[get_advice_store] = lambda: advice_store
+    plaid_app.dependency_overrides[get_advice_model] = lambda: advice_model
+    plaid_app.dependency_overrides[get_advice_rate_limiter] = lambda: advice_rate_limiter
+    plaid_app.dependency_overrides[get_advice_clock] = lambda: lambda: FIXED_NOW
+    return plaid_app
+
+
+@pytest.fixture
+def advice_client(advice_app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(advice_app) as test_client:
         yield test_client

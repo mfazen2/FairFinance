@@ -56,7 +56,10 @@ class Settings(BaseSettings):
     search_provider: str = "tavily"
     search_api_key: SecretStr = SecretStr("")
 
+    llm_timeout_seconds: int = 20
     advice_cache_ttl_hours: int = 24
+    advice_generations_per_day: int = 5
+    advice_feedback_limit_per_hour: int = 60
     deal_cache_ttl_hours: int = 24
     snapshot_retention_days: int = 180
     advice_retention_days: int = 90

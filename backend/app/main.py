@@ -5,7 +5,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import health, me, plaid, spending, webhooks
+from app.api.routes import advice, health, me, plaid, spending, webhooks
+from app.api.routes import settings as settings_routes
 from app.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -56,7 +57,9 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(me.router)
+    app.include_router(advice.router)
     app.include_router(plaid.router)
+    app.include_router(settings_routes.router)
     app.include_router(spending.router)
     app.include_router(webhooks.router)
     register_exception_handlers(app)
